@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>STARFORGE — Frontier Harvest</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #050510; color: #dfe8ff; font-family: "Segoe UI", Verdana, sans-serif; }
+  #wrap { max-width: 1180px; margin: 0 auto; padding: 12px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 2px 10px; }
+  header h1 { font-size: 22px; letter-spacing: 2px; color: #ffd76a; }
+  header h1 span { color: #7fd4ff; }
+  header p { font-size: 12px; color: #8fa3c8; }
+  #hud { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 8px; }
+  .stat { background: #0d1530; border: 1px solid #26355e; border-radius: 8px; padding: 8px 10px; }
+  .stat label { display: block; font-size: 10px; letter-spacing: 1px; color: #8fa3c8; text-transform: uppercase; }
+  .stat b { font-size: 20px; color: #fff; }
+  .stat b.warn { color: #ff6b6b; }
+  .bar { height: 8px; background: #1a2447; border-radius: 4px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #4ecb71; }
+  .bar i.low { background: #ff6b6b; }
+  #main { display: grid; grid-template-columns: 1fr 260px; gap: 8px; }
+  #game { position: relative; }
+  canvas { display: block; width: 100%; border: 1px solid #26355e; border-radius: 8px; background: #04040d; cursor: crosshair; }
+  #side { display: flex; flex-direction: column; gap: 8px; }
+  .panel { background: #0d1530; border: 1px solid #26355e; border-radius: 8px; padding: 10px; }
+  .panel h2 { font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: #7fd4ff; margin-bottom: 8px; }
+  #objective { font-size: 13px; line-height: 1.5; }
+  #objective li { margin-left: 16px; }
+  #objective li.done { color: #4ecb71; text-decoration: line-through; }
+  #log { list-style: none; font-size: 12px; line-height: 1.45; max-height: 260px; overflow-y: auto; }
+  #log li { padding: 4px 0; border-bottom: 1px dashed #22305a; color: #c6d4f2; }
+  #log li b { color: #ffd76a; }
+  #log li .t { color: #6f83ad; font-size: 10px; }
+  #controls { font-size: 12px; line-height: 1.7; color: #aebadb; }
+  #controls kbd { background: #1a2447; border: 1px solid #3a4a7a; border-radius: 4px; padding: 1px 5px; font-family: inherit; color: #fff; }
+  #banner { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(4,4,13,.82); border-radius: 8px; text-align: center; z-index: 5; }
+  #banner h2 { font-size: 34px; letter-spacing: 3px; margin-bottom: 8px; }
+  #banner.win h2 { color: #4ecb71; } #banner.lose h2 { color: #ff6b6b; }
+  #banner p { font-size: 14px; color: #c6d4f2; max-width: 420px; line-height: 1.6; }
+  #banner button { margin-top: 16px; padding: 10px 22px; font-size: 15px; border: none; border-radius: 8px; background: #ffd76a; color: #141428; cursor: pointer; font-weight: bold; }
+  #banner button:hover { background: #ffe08f; }
+  #toast { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: rgba(13,21,48,.92); border: 1px solid #ffd76a; color: #ffd76a; padding: 6px 14px; border-radius: 20px; font-size: 13px; display: none; z-index: 4; white-space: nowrap; }
+  #test-result { display: none; }
+  footer { margin-top: 10px; font-size: 11px; color: #6f83ad; text-align: center; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <h1>STARFORGE <span>— Frontier Harvest</span></h1>
+    <p>An original space-harvest game &middot; fly, land, harvest, come home</p>
+  </header>
+
+  <div id="hud">
+    <div class="stat"><label>Helium-3 collected</label><b id="stat-he3">0</b> / 150</div>
+    <div class="stat"><label>Score</label><b id="stat-score">0</b></div>
+    <div class="stat"><label>Fuel</label><b id="stat-fuel">100</b><div class="bar"><i id="bar-fuel" style="width:100%"></i></div></div>
+    <div class="stat"><label>Time left</label><b id="stat-time">5:00</b></div>
+    <div class="stat"><label>Planets visited</label><b id="stat-visited">0</b> / 5</div>
+  </div>
+
+  <div id="main">
+    <div id="game">
+      <canvas id="cv" width="880" height="560"></canvas>
+      <div id="toast"></div>
+      <div id="banner"><h2 id="banner-title"></h2><p id="banner-text"></p><button id="again">Play again</button></div>
+    </div>
+    <div id="side">
+      <div class="panel"><h2>Mission Objective</h2>
+        <ul id="objective">
+          <li id="obj-visit">Visit all 5 frontier worlds</li>
+          <li id="obj-he3">Harvest 150 Helium-3</li>
+          <li id="obj-home">Return to Terra Gate to deliver</li>
+        </ul>
+      </div>
+      <div class="panel"><h2>Discovery Log</h2><ul id="log"></ul></div>
+      <div class="panel"><h2>Controls</h2>
+        <div id="controls">
+          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows &mdash; thrust<br>
+          <kbd>E</kbd> or <kbd>Space</kbd> &mdash; land / harvest<br>
+          Click a planet &mdash; set nav target<br>
+          <kbd>M</kbd> &mdash; sound on/off &middot; <kbd>R</kbd> &mdash; restart<br>
+          Dock at Terra Gate to refuel.
+        </div>
+      </div>
+    </div>
+  </div>
+  <footer>STARFORGE — Frontier Harvest &middot; original art, names, music and code &middot; no network use, runs fully offline</footer>
+  <div id="test-result"></div>
+</div>
+
+<script>
+"use strict";
+/* STARFORGE — Frontier Harvest. Original code, art, names and audio. No network. */
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+
+/* ---------- audio (synthesised, no files) ---------- */
+let AC = null, muted = false;
+function beep(freq, dur, type, vol) {
+  if (muted) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.08, AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+    o.connect(g); g.connect(AC.destination);
+    o.start(); o.stop(AC.currentTime + dur);
+  } catch (e) { /* audio unavailable in headless: ignore */ }
+}
+const sfx = {
+  land: () => { beep(220, .18, 'triangle', .12); setTimeout(() => beep(330, .22, 'sine', .1), 90); },
+  harvest: () => { beep(660, .1, 'square', .05); setTimeout(() => beep(880, .14, 'square', .05), 100); },
+  dock: () => { beep(440, .15, 'sine', .09); setTimeout(() => beep(554, .2, 'sine', .09), 130); },
+  win: () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, .3, 'triangle', .1), i * 140)); },
+  lose: () => { [330, 262, 196].forEach((f, i) => setTimeout(() => beep(f, .35, 'sawtooth', .06), i * 180)); },
+  click: () => beep(520, .06, 'sine', .05),
+};
+
+/* ---------- world ---------- */
+const WORLD = 2400; // square world, camera follows ship
+function makeStars(n) {
+  const s = [];
+  for (let i = 0; i < n; i++) s.push({ x: Math.random() * WORLD, y: Math.random() * WORLD, r: Math.random() * 1.6 + .4, tw: Math.random() * 6.28 });
+  return s;
+}
+const stars = makeStars(320);
+const PLANETS = [
+  { id: 'terra',  name: 'Terra Gate',  x: 1200, y: 1200, r: 52, color: '#5aa2ff', ring: '#8fc2ff', he3: 0,   yield: 0,  home: true,  lore: 'Home station. Dock here to refuel and deliver your cargo.' },
+  { id: 'virelia',name: 'Virelia',     x: 420,  y: 380,  r: 46, color: '#7ddc8a', ring: '#b8f0c0', he3: 45,  yield: 45, home: false, lore: 'Verdant world. First landing logged — moss-crystal fields hum with stored Helium-3.' },
+  { id: 'kess',   name: 'Kess-9',      x: 1980, y: 460,  r: 40, color: '#ff9d5c', ring: '#ffc59b', he3: 40,  yield: 40, home: false, lore: 'Ember desert. Ancient wind-carved canyons hide rich Helium-3 veins.' },
+  { id: 'nyx',    name: 'Nyxara',      x: 360,  y: 1990, r: 44, color: '#b78cff', ring: '#d9c2ff', he3: 40,  yield: 40, home: false, lore: 'Twilight ice world. Frozen geysers vent Helium-3 into the thin air.' },
+  { id: 'talos',  name: 'Talos Minor', x: 2050, y: 1960, r: 36, color: '#ffd76a', ring: '#ffe9a8', he3: 35,  yield: 35, home: false, lore: 'Gold-dusted asteroid belt world. Prospectors left beacons — and full tanks.' },
+  { id: 'orm',    name: 'Ormunde',     x: 1200, y: 560,  r: 34, color: '#6fe3d8', ring: '#a5f0ea', he3: 30,  yield: 30, home: false, lore: 'Stormy ocean moon. Helium-3 bubbles up through the storm seas.' },
+];
+const GOAL_HE3 = 150;
+const TIME_LIMIT = 300; // 5 minutes
+
+let ship, keys, navTarget, gameState, elapsed, logCount;
+function reset() {
+  ship = { x: 1200, y: 1330, vx: 0, vy: 0, angle: -Math.PI / 2, fuel: 100, docked: false };
+  keys = {};
+  navTarget = null;
+  gameState = 'playing';
+  elapsed = 0; logCount = 0;
+  PLANETS.forEach(p => { p.he3 = p.yield; p.visited = false; p.harvested = false; });
+  document.getElementById('log').innerHTML = '';
+  document.getElementById('banner').style.display = 'none';
+  addLog('Launched from <b>Terra Gate</b>. Harvest <b>150 Helium-3</b> across the frontier and come home.');
+  updateHUD();
+}
+function fmtTime(s) { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function addLog(html) {
+  const ul = document.getElementById('log');
+  const li = document.createElement('li');
+  li.innerHTML = '<span class="t">' + fmtTime(TIME_LIMIT - elapsed) + '</span> ' + html;
+  ul.prepend(li);
+  while (ul.children.length > 8) ul.removeChild(ul.lastChild);
+  logCount++;
+}
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast._h); toast._h = setTimeout(() => t.style.display = 'none', 2200);
+}
+function he3Total() { return PLANETS.reduce((a, p) => a + (p.yield - p.he3), 0); }
+function visitedCount() { return PLANETS.filter(p => !p.home && p.visited).length; }
+
+function updateHUD() {
+  const he3 = he3Total();
+  document.getElementById('stat-he3').textContent = he3;
+  document.getElementById('stat-score').textContent = score();
+  document.getElementById('stat-fuel').textContent = Math.round(ship.fuel);
+  document.getElementById('stat-fuel').className = ship.fuel < 25 ? 'warn' : '';
+  const bf = document.getElementById('bar-fuel');
+  bf.style.width = ship.fuel + '%';
+  bf.className = ship.fuel < 25 ? 'low' : '';
+  document.getElementById('stat-time').textContent = fmtTime(TIME_LIMIT - elapsed);
+  document.getElementById('stat-time').className = (TIME_LIMIT - elapsed) < 60 ? 'warn' : '';
+  document.getElementById('stat-visited').textContent = visitedCount();
+  document.getElementById('obj-visit').className = visitedCount() === 5 ? 'done' : '';
+  document.getElementById('obj-he3').className = he3 >= GOAL_HE3 ? 'done' : '';
+  document.getElementById('obj-home').className = gameState === 'won' ? 'done' : '';
+}
+function score() {
+  return he3Total() * 10 + visitedCount() * 100 + (gameState === 'won' ? 1000 : 0)
+    + Math.max(0, Math.floor(TIME_LIMIT - elapsed)) * (gameState === 'won' ? 2 : 0);
+}
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function nearestPlanet() {
+  let best = null, bd = 1e9;
+  for (const p of PLANETS) { const d = dist(ship, p) - p.r; if (d < bd) { bd = d; best = p; } }
+  return { planet: best, gap: bd };
+}
+function tryLand() {
+  if (gameState !== 'playing') return;
+  const { planet, gap } = nearestPlanet();
+  if (gap > 110) { toast('Too far from any world — fly closer to land.'); return; }
+  if (planet.home) {
+    ship.fuel = 100; sfx.dock();
+    if (he3Total() >= GOAL_HE3 && visitedCount() === 5) return endGame(true);
+    toast('Docked at Terra Gate — fuel refilled.');
+    addLog('Docked at <b>Terra Gate</b>. Tanks refilled to 100%.');
+    return;
+  }
+  if (!planet.visited) {
+    planet.visited = true;
+    addLog('First landing on <b>' + planet.name + '</b>! ' + planet.lore);
+    toast('Discovered ' + planet.name + '!');
+  }
+  if (planet.he3 > 0) {
+    const got = planet.he3; planet.he3 = 0; planet.harvested = true;
+    sfx.harvest();
+    addLog('Harvested <b>' + got + ' Helium-3</b> on ' + planet.name + '. Total: ' + he3Total() + '/' + GOAL_HE3 + '.');
+    toast('+' + got + ' Helium-3 from ' + planet.name);
+  } else {
+    toast(planet.name + ' is already harvested.');
+    addLog(planet.name + ' has no Helium-3 left.');
+  }
+  updateHUD();
+}
+function endGame(won) {
+  gameState = won ? 'won' : 'lost';
+  const b = document.getElementById('banner');
+  b.style.display = 'flex';
+  b.className = won ? 'win' : 'lose';
+  if (won) {
+    document.getElementById('banner-title').textContent = 'MISSION COMPLETE';
+    document.getElementById('banner-text').textContent =
+      'Delivered ' + he3Total() + ' Helium-3 to Terra Gate. All 5 worlds charted. Final score: ' + score() + '. The frontier is yours, Captain.';
+    addLog('<b>Mission complete!</b> Cargo delivered. Score: ' + score() + '.');
+    sfx.win();
+  } else {
+    document.getElementById('banner-title').textContent = 'MISSION FAILED';
+    document.getElementById('banner-text').textContent =
+      'The frontier keeps its secrets this time. Helium-3: ' + he3Total() + '/' + GOAL_HE3 + ', worlds visited: ' + visitedCount() + '/5. Score: ' + score() + '.';
+    addLog('<b>Mission failed.</b> Score: ' + score() + '.');
+    sfx.lose();
+  }
+  updateHUD();
+}
+
+/* ---------- input ---------- */
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) e.preventDefault();
+  if (e.key === 'e' || e.key === 'E' || e.key === ' ') tryLand();
+  if (e.key === 'm' || e.key === 'M') { muted = !muted; toast(muted ? 'Sound off' : 'Sound on'); }
+  if (e.key === 'r' || e.key === 'R') reset();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+cv.addEventListener('click', e => {
+  const rect = cv.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (W / rect.width) + cam.x;
+  const my = (e.clientY - rect.top) * (H / rect.height) + cam.y;
+  let best = null, bd = 1e9;
+  for (const p of PLANETS) { const d = Math.hypot(p.x - mx, p.y - my); if (d < bd) { bd = d; best = p; } }
+  if (best && bd < best.r + 60) { navTarget = best; sfx.click(); toast('Nav target: ' + best.name); }
+  else { navTarget = { x: mx, y: my, name: 'waypoint' }; toast('Waypoint set'); }
+});
+document.getElementById('again').addEventListener('click', reset);
+
+/* ---------- update & render ---------- */
+const cam = { x: 0, y: 0 };
+let last = performance.now();
+function step(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (gameState === 'playing') {
+    elapsed += dt;
+    let ax = 0, ay = 0;
+    if (keys['w'] || keys['arrowup']) ay -= 1;
+    if (keys['s'] || keys['arrowdown']) ay += 1;
+    if (keys['a'] || keys['arrowleft']) ax -= 1;
+    if (keys['d'] || keys['arrowright']) ax += 1;
+    if ((ax || ay) && ship.fuel > 0) {
+      const n = Math.hypot(ax, ay); ax /= n; ay /= n;
+      ship.vx += ax * 320 * dt; ship.vy += ay * 320 * dt;
+      ship.angle = Math.atan2(ay, ax);
+      ship.fuel = Math.max(0, ship.fuel - 3 * dt);
+    }
+    ship.vx *= Math.pow(0.4, dt); ship.vy *= Math.pow(0.4, dt);
+    ship.x += ship.vx * dt; ship.y += ship.vy * dt;
+    ship.x = Math.max(60, Math.min(WORLD - 60, ship.x));
+    ship.y = Math.max(60, Math.min(WORLD - 60, ship.y));
+    if (ship.fuel <= 0 && Math.hypot(ship.vx, ship.vy) < 5) {
+      const { gap } = nearestPlanet();
+      if (gap > 110) endGame(false);
+    }
+    if (elapsed >= TIME_LIMIT) endGame(false);
+    updateHUD();
+  }
+  cam.x = Math.max(0, Math.min(WORLD - W, ship.x - W / 2));
+  cam.y = Math.max(0, Math.min(WORLD - H, ship.y - H / 2));
+  render(now / 1000);
+  requestAnimationFrame(step);
+}
+function render(t) {
+  ctx.fillStyle = '#04040d'; ctx.fillRect(0, 0, W, H);
+  // stars (parallax-lite: fixed in world)
+  for (const s of stars) {
+    const sx = s.x - cam.x, sy = s.y - cam.y;
+    if (sx < -4 || sx > W + 4 || sy < -4 || sy > H + 4) continue;
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 2 + s.tw);
+    ctx.fillStyle = '#cfe0ff'; ctx.beginPath(); ctx.arc(sx, sy, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // nav line
+  if (navTarget && gameState === 'playing') {
+    ctx.strokeStyle = 'rgba(127,212,255,.55)'; ctx.setLineDash([6, 6]); ctx.beginPath();
+    ctx.moveTo(ship.x - cam.x, ship.y - cam.y); ctx.lineTo(navTarget.x - cam.x, navTarget.y - cam.y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#7fd4ff'; ctx.font = '11px Verdana';
+    ctx.fillText(navTarget.name || 'target', navTarget.x - cam.x + 8, navTarget.y - cam.y - 8);
+  }
+  // planets
+  for (const p of PLANETS) {
+    const px = p.x - cam.x, py = p.y - cam.y;
+    if (px < -120 || px > W + 120 || py < -120 || py > H + 120) continue;
+    const g = ctx.createRadialGradient(px - p.r * .3, py - p.r * .3, p.r * .1, px, py, p.r);
+    g.addColorStop(0, p.ring); g.addColorStop(.55, p.color); g.addColorStop(1, '#0a0a22');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, p.r, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(px, py, p.r, 0, 6.29); ctx.stroke();
+    if (p.home) { ctx.strokeStyle = '#ffd76a'; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(px, py, p.r + 12, 0, 6.29); ctx.stroke(); ctx.setLineDash([]); }
+    if (p.harvested) { ctx.fillStyle = 'rgba(78,203,113,.9)'; ctx.font = 'bold 12px Verdana'; ctx.fillText('✓ HARVESTED', px - 42, py + p.r + 16); }
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Verdana'; ctx.textAlign = 'center';
+    ctx.fillText(p.name, px, py - p.r - 8);
+    if (!p.home && !p.harvested) {
+      ctx.fillStyle = '#ffd76a'; ctx.font = '11px Verdana';
+      ctx.fillText('He-3: ' + p.he3, px, py + p.r + 16);
+    }
+    ctx.textAlign = 'left';
+  }
+  // ship (original vector drawing)
+  const sx = ship.x - cam.x, sy = ship.y - cam.y;
+  ctx.save(); ctx.translate(sx, sy); ctx.rotate(ship.angle + Math.PI / 2);
+  const thrusting = (keys['w'] || keys['arrowup'] || keys['a'] || keys['arrowleft'] || keys['s'] || keys['arrowdown'] || keys['d'] || keys['arrowright']) && ship.fuel > 0;
+  if (thrusting) {
+    ctx.fillStyle = '#ff9d5c';
+    ctx.beginPath(); ctx.moveTo(-6, 14); ctx.lineTo(0, 24 + Math.random() * 8); ctx.lineTo(6, 14); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#e8eefc';
+  ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(10, 10); ctx.lineTo(4, 14); ctx.lineTo(-4, 14); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#7fd4ff'; ctx.beginPath(); ctx.arc(0, -4, 4, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#ffd76a'; ctx.fillRect(-10, 8, 4, 5); ctx.fillRect(6, 8, 4, 5);
+  ctx.restore();
+  // edge arrows to off-screen planets
+  if (gameState === 'playing') {
+    ctx.font = 'bold 11px Verdana'; ctx.textAlign = 'center';
+    for (const p of PLANETS) {
+      if (p.home) continue;
+      const px = p.x - cam.x, py = p.y - cam.y;
+      if (px > -20 && px < W + 20 && py > -20 && py < H + 20) continue;
+      const cx = Math.max(20, Math.min(W - 20, px)), cy = Math.max(20, Math.min(H - 20, py));
+      ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, 6.29); ctx.fill();
+      ctx.fillStyle = '#04040d'; ctx.fillText('◆', cx, cy + 4);
+      ctx.fillStyle = '#fff'; ctx.fillText(p.name, cx, cy + 22);
+    }
+    ctx.textAlign = 'left';
+  }
+  // proximity prompt
+  if (gameState === 'playing') {
+    const { planet, gap } = nearestPlanet();
+    if (gap <= 110 && !planet.home) {
+      ctx.fillStyle = 'rgba(13,21,48,.9)'; ctx.fillRect(W / 2 - 170, H - 44, 340, 30);
+      ctx.strokeStyle = '#ffd76a'; ctx.strokeRect(W / 2 - 170, H - 44, 340, 30);
+      ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 13px Verdana'; ctx.textAlign = 'center';
+      ctx.fillText('Press E to land on ' + planet.name + ' — harvest ' + planet.he3 + ' He-3', W / 2, H - 25);
+      ctx.textAlign = 'left';
+    } else if (gap <= 110 && planet.home) {
+      ctx.fillStyle = 'rgba(13,21,48,.9)'; ctx.fillRect(W / 2 - 170, H - 44, 340, 30);
+      ctx.strokeStyle = '#ffd76a'; ctx.strokeRect(W / 2 - 170, H - 44, 340, 30);
+      ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 13px Verdana'; ctx.textAlign = 'center';
+      ctx.fillText('Press E to dock at Terra Gate', W / 2, H - 25);
+      ctx.textAlign = 'left';
+    }
+  }
+}
+
+/* ---------- demo seeds (for screenshots only) ---------- */
+function applyDemo(mode) {
+  if (mode === 'mid') {
+    ship.x = 500; ship.y = 480; ship.fuel = 62;
+    const v = PLANETS.find(p => p.id === 'virelia'); v.visited = true; v.he3 = 0; v.harvested = true;
+    const k = PLANETS.find(p => p.id === 'kess'); k.visited = true; k.he3 = 0; k.harvested = true;
+    navTarget = PLANETS.find(p => p.id === 'nyx');
+    elapsed = 96;
+    addLog('First landing on <b>Kess-9</b>! Ember desert. Ancient wind-carved canyons hide rich Helium-3 veins.');
+    addLog('Harvested <b>40 Helium-3</b> on Kess-9. Total: 85/150.');
+    addLog('First landing on <b>Virelia</b>! Verdant world. First landing logged — moss-crystal fields hum with stored Helium-3.');
+    addLog('Harvested <b>45 Helium-3</b> on Virelia. Total: 45/150.');
+  } else if (mode === 'win') {
+    PLANETS.forEach(p => { if (!p.home) { p.visited = true; p.harvested = true; p.he3 = 0; } });
+    // adjust yields so total = 150 exactly: 45+40+40+35+30 = 190; trim last two
+    PLANETS.find(p => p.id === 'talos').yield = 15;
+    PLANETS.find(p => p.id === 'orm').yield = 10;
+    ship.x = 1200; ship.y = 1330; ship.fuel = 41; elapsed = 238;
+    addLog('Harvested <b>10 Helium-3</b> on Ormunde. Total: 150/150.');
+    addLog('All 5 worlds charted. Returning to Terra Gate…');
+    endGame(true);
+  }
+}
+
+/* ---------- autotest (headless self-play through real input handlers) ---------- */
+async function autoTest() {
+  const out = { steps: [], errors: [] };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  function press(key, down) {
+    window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key, bubbles: true }));
+  }
+  async function flyTo(target, timeoutMs) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < timeoutMs) {
+      if (gameState !== 'playing') break;
+      const dx = target.x - ship.x, dy = target.y - ship.y;
+      const d = Math.hypot(dx, dy);
+      if (d < target.r + 40) return true;
+      keys['w'] = false; keys['a'] = false; keys['s'] = false; keys['d'] = false;
+      if (dy < -20) keys['w'] = true; if (dy > 20) keys['s'] = true;
+      if (dx < -20) keys['a'] = true; if (dx > 20) keys['d'] = true;
+      // brake when close & fast
+      if (d < 260 && Math.hypot(ship.vx, ship.vy) > 120) { keys['w'] = keys['a'] = keys['s'] = keys['d'] = false; }
+      await sleep(50);
+    }
+    return false;
+  }
+  try {
+    for (const p of PLANETS.filter(p => !p.home)) {
+      const ok = await flyTo(p, 45000);
+      out.steps.push({ planet: p.name, reached: ok });
+      if (!ok) { out.errors.push('could not reach ' + p.name); break; }
+      await sleep(300);
+      press('e', true); press('e', false);
+      await sleep(400);
+      if (ship.fuel < 45) {
+        await flyTo(PLANETS[0], 30000);
+        press('e', true); press('e', false);
+        await sleep(300);
+      }
+    }
+    const okHome = await flyTo(PLANETS[0], 45000);
+    out.steps.push({ planet: 'Terra Gate (return)', reached: okHome });
+    if (okHome) { await sleep(300); press('e', true); press('e', false); await sleep(500); }
+    out.final = {
+      state: gameState, he3: he3Total(), visited: visitedCount(),
+      score: score(), fuel: Math.round(ship.fuel), timeLeft: Math.round(TIME_LIMIT - elapsed),
+      logEntries: logCount,
+    };
+    out.pass = gameState === 'won' && he3Total() >= GOAL_HE3;
+  } catch (e) { out.errors.push(String(e)); out.pass = false; }
+  window.__playtest = out;
+  const el = document.getElementById('test-result');
+  el.style.display = 'block';
+  el.textContent = JSON.stringify(out);
+  return out;
+}
+
+/* ---------- boot ---------- */
+reset();
+const params = new URLSearchParams(location.search);
+if (params.get('demo')) applyDemo(params.get('demo'));
+if (params.get('autotest') === '1') setTimeout(autoTest, 800);
+requestAnimationFrame(step);
+</script>
+</body>
+</html>
